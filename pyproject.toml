@@ -9,6 +9,7 @@ authors = [
 requires-python = ">=3.12"
 dependencies = [
     "h5py>=3.16.0",
+    "hdf5plugin>=7.1.0",
     "imagelib",
     "jax[cuda12]>=0.10.2",
     "latextoolkit",
@@ -41,10 +42,10 @@ members = [
 [tool.uv.sources]
 latextoolkit = { workspace = true }
 imagelib = { workspace = true }
-zea = { workspace = true }
 plotlib = { workspace = true }
 ulmtools = { path = "libs/ulmtools-0.1.1-cp37-abi3-manylinux_2_34_x86_64.whl" }
 storepari = { workspace = true }
+zea = { workspace = true }
 
 [project.scripts]
 solve = "strain_off_grid.cli.solve:main"
@@ -52,6 +53,8 @@ make_cardiac_phantom = "strain_off_grid.cli.make_cardiac_phantom:main"
 simulate_phantom = "strain_off_grid.cli.simulate_phantom:main"
 evaluate_strain = "strain_off_grid.cli.evaluate_strain:main"
 evaluate_strain_invivo = "strain_off_grid.cli.evaluate_strain_invivo:main"
+evaluate_strain_generic = "strain_off_grid.cli.evaluate_strain_generic:main"
 plot_ring_strain_curves = "strain_off_grid.cli.plot_ring_strain_curves:main"
 plot_ischemic_maps = "strain_off_grid.cli.plot_ischemic_maps:main"
 plot_in_vivo = "strain_off_grid.cli.plot_in_vivo:main"
+beamform = "strain_off_grid.cli.beamform:main"

@@ -5,6 +5,7 @@ import os
 from pathlib import Path
 
 import h5py
+import hdf5plugin  # noqa: F401  registers Blosc and other HDF5 filters
 import jax
 import jax.numpy as jnp
 import matplotlib.pyplot as plt
@@ -90,6 +91,8 @@ def _get_rf_data(config):
         rf_data = file.data.raw_data[frames, transmits, ...]
         parameters = file.load_parameters()
         parameters.selected_transmits = transmits
+        parameters = _add_analytical_waveforms_if_missing(parameters)
+        parameters = _add_element_width_if_missing(parameters)
         timestamps = file.timestamps
         print(timestamps)
         if timestamps is not None:
@@ -105,6 +108,89 @@ def _get_rf_data(config):
     rf_data = rf_data.reshape((shape[0] * shape[1], *shape[2:]))
     parameters = _repeat_parameters_per_frame(parameters, n_frames=config.n_frames)
     return rf_data, parameters, timestamps
+
+
+ANALYTICAL_WAVEFORM_SAMPLING_FREQUENCY = 250e6
+ANALYTICAL_WAVEFORM_N_SAMPLES = 4096
+ANALYTICAL_WAVEFORM_N_PERIODS = 3.0
+
+
+def _analytical_waveform_samples(center_frequency: float) -> np.ndarray:
+    """Samples a Hann-windowed sine pulse at 250 MHz.
+
+    Args:
+        center_frequency: Center frequency of the pulse in Hz.
+
+    Returns:
+        The pulse samples of shape (n_samples,).
+    """
+    frequencies = jnp.fft.rfftfreq(
+        ANALYTICAL_WAVEFORM_N_SAMPLES, 1 / ANALYTICAL_WAVEFORM_SAMPLING_FREQUENCY
+    )
+    spectrum = get_pulse_spectrum_fn(
+        fc=center_frequency,
+        n_period=ANALYTICAL_WAVEFORM_N_PERIODS,
+        fs=ANALYTICAL_WAVEFORM_SAMPLING_FREQUENCY,
+    )(frequencies)
+    return np.asarray(jnp.fft.irfft(spectrum, n=ANALYTICAL_WAVEFORM_N_SAMPLES))
+
+
+def _add_analytical_waveforms_if_missing(parameters):
+    """Fills in analytical one-way and two-way waveforms when the file has none.
+
+    Args:
+        parameters: The zea parameters loaded from the file.
+
+    Returns:
+        The parameters with waveforms of shape (n_tx, n_samples).
+    """
+    missing_keys = [
+        key
+        for key in ("waveforms_one_way", "waveforms_two_way")
+        if key not in parameters
+    ]
+    if not missing_keys:
+        return parameters
+
+    console.log(f"No {', '.join(missing_keys)} in file, using analytical waveforms.")
+    center_frequency = float(np.mean(parameters.center_frequency))
+    waveform = _analytical_waveform_samples(center_frequency)
+    for key in missing_keys:
+        parameters[key] = np.tile(waveform, (parameters.n_tx, 1))
+    return parameters
+
+
+def _element_pitch(probe_geometry: np.ndarray) -> float:
+    """Computes the median distance between neighboring elements.
+
+    Args:
+        probe_geometry: Element positions of shape (n_el, 3).
+
+    Returns:
+        The element pitch in meters.
+    """
+    neighbor_distances = np.linalg.norm(np.diff(probe_geometry, axis=0), axis=-1)
+    return float(np.median(neighbor_distances))
+
+
+def _add_element_width_if_missing(parameters):
+    """Sets the element width to the element pitch when the file has none.
+
+    Args:
+        parameters: The zea parameters loaded from the file.
+
+    Returns:
+        The parameters with an element width.
+    """
+    if "element_width" in parameters:
+        return parameters
+
+    element_width = _element_pitch(np.asarray(parameters.probe_geometry))
+    console.log(
+        f"No element_width in file, using element pitch {element_width * 1e3:.3f} mm."
+    )
+    parameters.element_width = element_width
+    return parameters
 
 
 def _repeat_parameters_per_frame(parameters, n_frames):

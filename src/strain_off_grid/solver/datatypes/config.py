@@ -93,8 +93,8 @@ class SolverConfig(BaseModel):
 
     @property
     def iteration_end_phase_start(self):
-        n_tx = len(self.resolved_transmits)
-        return self.n_iterations_per_frame * (n_tx // 2 + 1)
+        n_time_points = len(self.resolved_transmits) * self.n_frames
+        return self.n_iterations_per_frame * (n_time_points // 2 + 1)
 
     def update(self, **nested_dict) -> SolverConfig:
         return self.model_copy(update=nested_dict)

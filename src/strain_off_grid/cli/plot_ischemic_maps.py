@@ -318,7 +318,7 @@ def draw_curve_rows(
         )
     curve_axes[0].set_xticklabels([])
     curve_axes[-1].set_xlabel("Time [s]")
-    curve_axes[0].legend(handles=lines, fontsize=6, loc="lower right")
+    curve_axes[1].legend(handles=lines, fontsize=5, loc="lower right")
     return lines
 
 

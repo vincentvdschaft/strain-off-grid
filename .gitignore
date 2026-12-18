@@ -41,3 +41,6 @@ source/
 !libs/imagelib/
 !libs/plotlib/
 !libs/latextoolkit/
+
+# Secrets
+.env

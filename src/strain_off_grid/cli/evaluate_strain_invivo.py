@@ -4,6 +4,7 @@ import warnings
 from pathlib import Path
 
 import h5py
+import hdf5plugin  # noqa: F401
 import numpy as np
 from imagelib import Image, Limits, LimitsND, stack
 from plotlib import STYLE_DARK, use_style
@@ -514,7 +515,7 @@ def _load_time_to_next_transmit(source_file: str | Path) -> np.ndarray | None:
         )
         return None
     with h5py.File(source_file, "r") as f:
-        return np.asarray(f["scan/time_to_next_transmit"])
+        return np.asarray(f["/tracks/track_0/scan/time_to_next_transmit"])
 
 
 def _get_mask_box_endpoints():
