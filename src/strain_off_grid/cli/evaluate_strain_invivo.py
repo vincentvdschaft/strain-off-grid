@@ -31,7 +31,10 @@ from strain_off_grid.heart_wall_outlines import heart_wall_boxes
 from strain_off_grid.phantoms.block_matching import get_baseline_tracking_velocities
 from strain_off_grid.phantoms.chained_boxes import _points_in_any_box
 from strain_off_grid.strain.evaluate import _filter_solver_velocities_harmonic
-from strain_off_grid.strain.strain_rate_map import compute_strain_rate_map
+from strain_off_grid.strain.strain_rate_map import (
+    DEFAULT_KERNEL_SIZE,
+    compute_strain_rate_map,
+)
 from strain_off_grid.velocities import Velocities2D, Velocities3D
 
 TX_PATTERN = re.compile(r"tx(\d+)-(\d+)")
@@ -79,16 +82,10 @@ def main():
         default=2e-4,
     )
     parser.add_argument(
-        "--max-distance",
-        type=float,
-        default=5e-3,
-        help="Neighbourhood radius used to fit the local strain rate.",
-    )
-    parser.add_argument(
         "--kernel-size",
         type=float,
-        default=5e-3,
-        help="Gaussian kernel bandwidth used to interpolate strain rates onto the map grid.",
+        default=DEFAULT_KERNEL_SIZE,
+        help="Standard deviation of the gaussian distance weights in the strain fit.",
     )
     parser.add_argument(
         "--mask-distance",
@@ -207,7 +204,6 @@ def main():
                 map_limits_yx=map_limits_yx,
                 map_pixel_size=args.map_pixel_size,
                 direction=direction,
-                max_distance=args.max_distance,
                 kernel_size=args.kernel_size,
                 mask_distance=args.mask_distance,
                 min_intensity=args.min_intensity,
@@ -352,7 +348,6 @@ def _compute_invivo_strain_maps(
     map_limits_yx: LimitsND,
     map_pixel_size: float,
     direction: np.ndarray,
-    max_distance: float,
     kernel_size: float,
     mask_distance: float,
     min_intensity: float,
@@ -386,14 +381,12 @@ def _compute_invivo_strain_maps(
         velocities=velocities_2d_solver,
         directions=direction,
         target_grid=target_grid,
-        max_distance=max_distance,
         kernel_size=kernel_size,
     )
     strain_rate_map_baseline = compute_strain_rate_map(
         velocities=velocities_2d_baseline,
         directions=direction,
         target_grid=target_grid,
-        max_distance=max_distance,
         kernel_size=kernel_size,
     )
 

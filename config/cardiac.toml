@@ -23,6 +23,8 @@ sweep_step_size = 6
 initialize_randomly = false
 l1_regularization = 0.0
 l2_regularization = 0.0
+motion_smoothness_weight = 1e-4 # neighbors follow a locally linear motion, 0 = off
+motion_smoothness_radius = 6e-3 # [m]
 # t_peak = 2.76e-07
 expected_velocity_range_wl_per_frame = [0.0, 2.0]
 harmonic = true

@@ -24,6 +24,10 @@ from strain_off_grid.solver.datatypes.indices import Indices
 from strain_off_grid.solver.datatypes.params import (
     ParamsBase,
 )
+from strain_off_grid.solver.motion_prior import (
+    add_motion_prior,
+    motion_smoothness_loss,
+)
 from strain_off_grid.solver.save_solutions import save_solution_from_structs
 
 
@@ -310,6 +314,10 @@ def solve(
             console.log("Adding another frame to optimization variables.")
             if opt_vars_opt.scat_pos.shape[1] < n_tx:
                 opt_vars_opt = opt_vars_opt.add_frame(n_tx)
+
+            static_vars = add_motion_prior(
+                static_vars, opt_vars_opt.to_physical(), program_state.config
+            )
 
             # opt_state = _reinit_opt_state(opt_vars_opt, optimizer, opt_state)
             schedule_state = opt_state[-2]
@@ -655,6 +663,7 @@ def compute_prior_loss(
     # loss += _amplitude_smoothness_loss(opt_vars, n_frames, ramp)
     loss += jnp.mean(jnp.abs(opt_vars.scat_amp.data)) * l1_regularization
     loss += _waveform_power_loss(opt_vars, static_vars) * PRIOR_WEIGHT_WAVEFORM_POWER
+    loss += motion_smoothness_loss(opt_vars, static_vars)
     # if n_frames >= 4:
     #     radius = wavelength * DIRECTION_COHERENCE_RADIUS_WL
     #     loss += (

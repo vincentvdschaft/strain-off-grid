@@ -246,6 +246,7 @@ Solver settings live in TOML files in [config/](config/): [cardiac.toml](config/
 | `peak_detection_threshold`, `max_n_peaks`, `min_distance_between_peaks_wl` | How initial scatterers are picked from the DAS image |
 | `f_number`, `das_dynamic_range` | DAS image used for initialization |
 | `expected_velocity_range_wl_per_frame` | Expected motion range, in wavelengths per frame |
+| `motion_smoothness_weight`, `motion_smoothness_radius` | Prior that lets neighboring scatterers follow a locally linear motion (weight 0 = off), and the size of the neighborhood in meters |
 | `harmonic` | Model harmonic imaging |
 
 ## Viewing results

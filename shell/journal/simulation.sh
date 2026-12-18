@@ -1,11 +1,19 @@
 #!/bin/bash
 # Simulate both phantoms with field_jax, solve every frame and evaluate.
 # Conference results in out/ring, out/ischemic and out/sweep are left alone.
+# Solves again when the config or the simulation is newer than a solution.
 set -euo pipefail
+export PATH="$PWD/.venv/bin:$PATH"
+CONFIG=config/cardiac.toml
 SOURCE_DIR=source/journal
 OUT_DIR=out/journal
 mkdir -p "$SOURCE_DIR"
 [ -f out/miccai_cardiac_phantom.hdf5 ] || make_cardiac_phantom
+
+is_up_to_date() {
+    local solution=$1 source=$2
+    [ "$solution" -nt "$CONFIG" ] && [ "$solution" -nt "$source" ]
+}
 
 run_phantom() {
     local name=$1 phantom=$2
@@ -14,7 +22,7 @@ run_phantom() {
     [ -f "$source" ] || simulate_phantom --phantom "$phantom" --n-tx 3 --n-frames 20 --out "$source"
     for frame in {0..19}; do
         local solution="$solutions/frame-$(printf %03d "$frame").hdf5"
-        [ -f "$solution" ] || solve "$source" --config config/cardiac.toml --transmits 0-2 \
+        is_up_to_date "$solution" "$source" || solve "$source" --config "$CONFIG" --transmits 0-2 \
             --first-frame "$frame" --solution-path "$solution"
     done
     for direction in 0 1; do

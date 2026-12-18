@@ -11,14 +11,19 @@ from strain_off_grid.phantoms import DynamicPhantom, load_dataclass
 from strain_off_grid.phantoms.block_matching import (
     get_baseline_tracking_velocities,
 )
-from strain_off_grid.strain.strain_rate_map import compute_strain_rate_map
+from strain_off_grid.strain.strain_rate_map import (
+    DEFAULT_KERNEL_SIZE,
+    compute_strain_rate_map,
+)
 from strain_off_grid.velocities import Velocities2D, Velocities3D
 
 PRINCIPAL_AXIS = 0
 ORTHOGONAL_AXIS = 1
 
 
-MAX_VELOCITY = 0.05
+MAX_VELOCITY = 0.1
+MIN_RELATIVE_INTENSITY = 0.1
+INTENSITY_NEIGHBORHOOD_RADIUS = 5e-3
 
 
 @dataclass
@@ -44,13 +49,10 @@ class MapSettings:
 
     limits_yx: LimitsND
     pixel_size: float = 5e-4
-    max_distance: float = 5e-3
-    kernel_size: float = 5e-3
+    kernel_size: float = DEFAULT_KERNEL_SIZE
 
     def __post_init__(self):
-        self.limits_yx = LimitsND(self.limits_yx).fitted_to_pixel_sizes(
-            self.pixel_size
-        )
+        self.limits_yx = LimitsND(self.limits_yx).fitted_to_pixel_sizes(self.pixel_size)
 
     @property
     def grid_xz(self) -> np.ndarray:
@@ -87,19 +89,20 @@ def solution_to_strain_rate_maps(
     truth = _get_ground_truth_velocities(phantom, time, duration)
     grid = settings.grid_xz
     directions = _get_directions(phantom, grid, direction, time)
-    outside = ~phantom.points_in_phantom(grid, t=time)
+    inside = phantom.points_in_phantom(grid, t=time)
 
-    def to_image(strain_rate_map: np.ndarray) -> Image:
-        masked = np.where(outside, np.nan, strain_rate_map)
-        return Image(masked, limits=settings.limits_yx, metadata={"timestamp": time})
+    def to_image(strain_rates_inside: np.ndarray) -> Image:
+        strain_rate_map = np.full(inside.shape, np.nan)
+        strain_rate_map[inside] = strain_rates_inside
+        metadata = {"timestamp": time}
+        return Image(strain_rate_map, limits=settings.limits_yx, metadata=metadata)
 
     def velocities_to_image(velocities: Velocities2D) -> Image:
         return to_image(
             compute_strain_rate_map(
                 velocities=velocities,
-                directions=directions,
-                target_grid=grid,
-                max_distance=settings.max_distance,
+                directions=directions[inside.ravel()],
+                target_grid=grid[inside],
                 kernel_size=settings.kernel_size,
             )
         )
@@ -108,7 +111,9 @@ def solution_to_strain_rate_maps(
         solver=velocities_to_image(solver),
         baseline=velocities_to_image(baseline),
         ground_truth=velocities_to_image(truth),
-        exact=to_image(_exact_strain_rate(phantom, grid, directions, time, duration)),
+        exact=to_image(
+            _exact_strain_rate(phantom, grid, directions, time, duration)[inside]
+        ),
     )
 
 
@@ -197,8 +202,7 @@ def strain_rate_make_grid_compute_map(
     map_shape: tuple[int, int],
     map_limits: LimitsND,
     phantom: DynamicPhantom,
-    max_distance: float = 5e-3,
-    kernel_size: float = 2e-3,
+    kernel_size: float = DEFAULT_KERNEL_SIZE,
     t: float = 0.0,
 ) -> Image:
     """Computes the strain rate map from the given velocities.
@@ -209,7 +213,7 @@ def strain_rate_make_grid_compute_map(
         map_shape: The shape of the map to compute.
         map_limits: The limits of the map to compute (ylims, xlims).
         phantom: The phantom to compute the strain rate map in.
-        max_distance: The maximum distance to consider for each point in the target grid.
+        kernel_size: Standard deviation of the gaussian distance weights.
         t: The time at which to compute the strain rate map.
 
     Returns:
@@ -224,7 +228,6 @@ def strain_rate_make_grid_compute_map(
         velocities=velocities,
         directions=np.array([0.0, 1.0]),
         target_grid=target_grid,
-        max_distance=max_distance,
         kernel_size=kernel_size,
     )
     strain_rate_map[
@@ -255,33 +258,16 @@ def _get_solver_velocities(image: Image) -> Velocities2D:
 
     intensities = image.metadata["scat_amp"][:, 0]
     intensities = intensities / np.max(intensities)
-    velocities_2d_solver = _filter_solver_velocities(
+    velocities_2d_solver = _filter_solver_velocities_harmonic(
         velocities_2d_solver,
         intensities=intensities,
-        min_intensity=0.1,
+        neighborhood_radius=INTENSITY_NEIGHBORHOOD_RADIUS,
+        min_relative_intensity=MIN_RELATIVE_INTENSITY,
         max_velocity_magnitude=MAX_VELOCITY,
     )
     console.log("Filtered solver velocities: %d points" % len(velocities_2d_solver))
 
     return velocities_2d_solver
-
-
-def _filter_solver_velocities(
-    velocities: Velocities2D,
-    intensities: np.ndarray,
-    min_intensity: float = 0.1,
-    max_velocity_magnitude: float = 0.1,
-) -> Velocities2D:
-    if intensities is not None:
-        mask_intensity = intensities > min_intensity
-    else:
-        mask_intensity = np.ones(velocities.positions.shape[0], dtype=bool)
-
-    velocity_magnitudes = np.linalg.norm(velocities.velocities, axis=1)
-    mask_velocity = velocity_magnitudes < max_velocity_magnitude
-
-    mask = mask_intensity & mask_velocity
-    return velocities[mask]
 
 
 def _filter_solver_velocities_harmonic(
@@ -293,8 +279,9 @@ def _filter_solver_velocities_harmonic(
 ) -> Velocities2D:
     """Filters solver velocities using a spatially-local intensity threshold.
 
-    Harmonic imaging intensity can vary strongly over the field of view, so a
-    single global intensity threshold (as in `_filter_solver_velocities`) either
+    Intensity can vary strongly over the field of view, for example in harmonic
+    images or when a few scatterers near a wall are very bright, so a
+    single global intensity threshold either
     discards valid points in dim regions or keeps noise in bright ones. Instead,
     a point is kept only if its intensity is at least `min_relative_intensity`
     times the maximum intensity found within `neighborhood_radius` of it.

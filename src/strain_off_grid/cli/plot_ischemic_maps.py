@@ -21,11 +21,11 @@ from strain_off_grid.utils import register_table_result
 
 DAS_PATH = "out/sweep/ischemic_00/simulated_phantom_ischemic-000.hdf5"
 STRAIN_CMAP = "coolwarm"
-CONTRAST_FRACTION = 0.8
+CONTRAST_FRACTION = 0.65
 METHODS = [
     ("CDT (proposed)", "solver", "C0", "-x"),
     ("Speckle Tracking", "baseline", "C1", "-o"),
-    ("Ground truth", "ground_truth", "C2", "--"),
+    ("Ground truth", "exact", "C2", "--"),
 ]
 LIMITS = LimitsND((20e-3, 120e-3, -45e-3, 45e-3))
 

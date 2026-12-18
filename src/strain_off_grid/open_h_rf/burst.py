@@ -11,7 +11,6 @@ from strain_off_grid.strain.strain_rate_map import compute_strain_rate_map
 from strain_off_grid.velocities import Velocities2D
 
 MAX_SPEED = 0.1
-SMOOTHING_DISTANCE = 5e-3
 
 
 @dataclass
@@ -44,11 +43,6 @@ def _remove_fast(velocities: Velocities2D) -> Velocities2D:
 def median_strain_rate(
     velocities: Velocities2D, direction: np.ndarray, grid: np.ndarray
 ) -> float:
-    """Median strain rate along a direction over (n, 2) grid points.
-
-    A few neighborhoods of nearly collinear points give extreme strain rates.
-    """
-    strain_rates = compute_strain_rate_map(
-        velocities, direction, grid, SMOOTHING_DISTANCE, SMOOTHING_DISTANCE
-    )
-    return float(np.median(strain_rates))
+    """Median strain rate along a direction over (n, 2) grid points."""
+    strain_rates = compute_strain_rate_map(velocities, direction, grid)
+    return float(np.nanmedian(strain_rates))

@@ -16,7 +16,11 @@ from scipy.spatial import KDTree
 from strain_off_grid import console
 from strain_off_grid.phantoms.block_matching import get_baseline_tracking_velocities
 from strain_off_grid.strain.evaluate import _filter_solver_velocities_harmonic
-from strain_off_grid.strain.strain_rate_map import compute_strain_rate_map
+from strain_off_grid.strain.strain_rate_map import (
+    DEFAULT_KERNEL_SIZE,
+    MIN_POINTS_IN_FIT,
+    compute_strain_rate_map,
+)
 from strain_off_grid.velocities import Velocities2D
 
 try:
@@ -34,7 +38,6 @@ try:
 except Exception as exception:  # napari needs Qt/OpenGL, missing when headless
     _STOREPARI_IMPORT_ERROR = exception
 
-MIN_POINTS_FOR_STRAIN = 3
 DAS_DYNAMIC_RANGE_DB = 60
 LAYERS_PER_GROUP = 3
 
@@ -44,7 +47,6 @@ class MapSettings:
     limits_zx: LimitsND
     pixel_size: float
     direction: np.ndarray
-    max_distance: float
     kernel_size: float
     mask_distance: float
 
@@ -116,16 +118,10 @@ def _add_map_arguments(parser: argparse.ArgumentParser) -> None:
     )
     parser.add_argument("--map-pixel-size", type=float, default=2e-4)
     parser.add_argument(
-        "--max-distance",
-        type=float,
-        default=5e-3,
-        help="Neighbourhood radius used to fit the local strain rate.",
-    )
-    parser.add_argument(
         "--kernel-size",
         type=float,
-        default=2e-3,
-        help="Gaussian kernel bandwidth used to interpolate onto the map grid.",
+        default=DEFAULT_KERNEL_SIZE,
+        help="Standard deviation of the gaussian distance weights in the strain fit.",
     )
     parser.add_argument(
         "--mask-distance",
@@ -169,7 +165,6 @@ def _make_map_settings(args: argparse.Namespace, first_path: Path) -> MapSetting
         limits_zx=limits_zx.fitted_to_pixel_sizes(args.map_pixel_size),
         pixel_size=args.map_pixel_size,
         direction=_unit_vector(np.array(args.direction)),
-        max_distance=args.max_distance,
         kernel_size=args.kernel_size,
         mask_distance=args.mask_distance,
     )
@@ -305,19 +300,14 @@ def _strain_rate_map_or_nan(
 ) -> np.ndarray:
     """Returns the strain rate map, or all NaN when there are too few points."""
     grid = settings.grid_xz
-    if len(velocities) < MIN_POINTS_FOR_STRAIN:
+    if len(velocities) < MIN_POINTS_IN_FIT:
         return _nan_map_with_warning(grid, f"{label}: only {len(velocities)} points")
-    try:
-        return compute_strain_rate_map(
-            velocities=velocities,
-            directions=settings.direction,
-            target_grid=grid,
-            max_distance=settings.max_distance,
-            kernel_size=settings.kernel_size,
-        )
-    except ValueError:
-        message = f"{label}: no {MIN_POINTS_FOR_STRAIN} points within --max-distance"
-        return _nan_map_with_warning(grid, message)
+    return compute_strain_rate_map(
+        velocities=velocities,
+        directions=settings.direction,
+        target_grid=grid,
+        kernel_size=settings.kernel_size,
+    )
 
 
 def _nan_map_with_warning(grid: np.ndarray, reason: str) -> np.ndarray:

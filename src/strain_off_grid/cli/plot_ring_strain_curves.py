@@ -59,10 +59,10 @@ def main():
     source_dir = Path(arguments.source_dir)
     path_principal = source_dir / "strain_maps_principal.hdf5"
     path_orthogonal = source_dir / "strain_maps_orthogonal.hdf5"
-    image_true = Image.load(path_principal, group="/ground_truth")
+    image_true = Image.load(path_principal, group="/exact")
     image_solver = Image.load(path_principal, group="/solver")
     image_baseline = Image.load(path_principal, group="/baseline")
-    image_true_orthogonal = Image.load(path_orthogonal, group="/ground_truth")
+    image_true_orthogonal = Image.load(path_orthogonal, group="/exact")
     image_solver_orthogonal = Image.load(path_orthogonal, group="/solver")
     image_baseline_orthogonal = Image.load(path_orthogonal, group="/baseline")
     phantom = load_dataclass(
@@ -105,6 +105,8 @@ def main():
         # grid_axis_width=4,
         # grid_axis_height=1.7,
         grid_vertical_spacing=0.1,
+        grid_horizontal_spacing=0.4,
+        grid_spacings_equal=False,
         middle_spacing=0.1,
     )
     print(dims)
@@ -216,7 +218,8 @@ def main():
         fontsize=7,
     )
 
-    remove_internal_ticks(axes)
+    for column in range(axes.shape[1]):
+        remove_internal_ticks(axes[:, [column]])
     remove_internal_labels(axes)
     for output_path in (
         source_dir / "ring_curves.png",
