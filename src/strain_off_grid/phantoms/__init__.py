@@ -8,7 +8,6 @@ from .rotation import rotation_matrix_x, rotation_matrix_y, rotation_matrix_z
 
 __all__ = [
     "DynamicPhantom",
-    "ApicalTwoChamberPhantom",
     "ChainedBoxesPhantom",
     "ShortAxisPhantom",
     "StaticPhantom",

@@ -1,3 +1,4 @@
+import argparse
 import json
 from pathlib import Path
 
@@ -78,22 +79,19 @@ def build_document(results):
     return "\n".join(lines)
 
 
-def write_table(text, paths):
-    for path in paths:
-        path.write_text(text)
+def parse_arguments() -> argparse.Namespace:
+    parser = argparse.ArgumentParser(description="Make a LaTeX table of the errors")
+    parser.add_argument("results", nargs="+", help="table_results.json files")
+    parser.add_argument("--out", default="out/table_results.tex")
+    return parser.parse_args()
 
 
 def main():
-    results = load_results(Path("out/table_results.json"))
-    text = build_document(results)
-    miccai_figures_dir = Path.home() / "1-projects/papers/miccai/figures"
-    write_table(
-        text,
-        (
-            Path("out/table_results.tex"),
-            miccai_figures_dir / "table.tex",
-        ),
-    )
+    arguments = parse_arguments()
+    results = {}
+    for path in arguments.results:
+        results |= load_results(path)
+    Path(arguments.out).write_text(build_document(results))
 
 
 if __name__ == "__main__":

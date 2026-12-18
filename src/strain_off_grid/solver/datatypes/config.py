@@ -57,7 +57,6 @@ class SolverConfig(BaseModel):
     initialize_randomly: bool = Field(default=False)
     subsolve_n_solves: int = Field(default=6)
     subsolve_top_k: int = Field(default=256)
-    paris_model: bool = Field(default=False)
     t_peak: float | None = Field(default=None)
     harmonic: bool = False
     is_2d: bool = True

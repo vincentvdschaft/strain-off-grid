@@ -1,3 +1,4 @@
+import argparse
 from pathlib import Path
 
 import matplotlib.pyplot as plt
@@ -17,6 +18,7 @@ from plotlib import (
 
 from strain_off_grid.phantoms import load_dataclass
 from strain_off_grid.strain import compute_rate_strain_curve
+from strain_off_grid.strain.strain_curves import smooth_periodic_curve
 from strain_off_grid.utils import register_table_result
 
 
@@ -25,10 +27,10 @@ def smoothed_strain_curve(image, phantom, x, y):
     curve = compute_rate_strain_curve(
         strain_rate_map=image, phantom=phantom, position_at_frame_0=np.array([x, y])
     )
-    return np.convolve(curve, np.ones(3) / 3, mode="same")
+    return smooth_periodic_curve(curve)
 
 
-def register_curve_error(location, method, curve, ground_truth_curve):
+def register_curve_error(location, method, curve, ground_truth_curve, out):
     """Save the error of a method's curve against ground truth to the table json."""
     difference = curve - ground_truth_curve
     register_table_result(
@@ -37,14 +39,26 @@ def register_curve_error(location, method, curve, ground_truth_curve):
         method=method,
         mean=float(np.nanmean(np.abs(difference))),
         std=float(np.nanstd(np.abs(difference))),
+        out=out,
     )
 
 
+def parse_arguments() -> argparse.Namespace:
+    parser = argparse.ArgumentParser(description="Plot the ring strain rate curves")
+    parser.add_argument("--source-dir", default="out/ring", help="Strain map folder")
+    parser.add_argument(
+        "--das-path", default="out/sweep/ring_00/simulated_phantom_ring-000.hdf5"
+    )
+    return parser.parse_args()
+
+
 def main():
+    arguments = parse_arguments()
     use_style(STYLE_PAPER)
 
-    path_principal = "out/strain_maps_principal.hdf5"
-    path_orthogonal = "out/strain_maps_orthogonal.hdf5"
+    source_dir = Path(arguments.source_dir)
+    path_principal = source_dir / "strain_maps_principal.hdf5"
+    path_orthogonal = source_dir / "strain_maps_orthogonal.hdf5"
     image_true = Image.load(path_principal, group="/ground_truth")
     image_solver = Image.load(path_principal, group="/solver")
     image_baseline = Image.load(path_principal, group="/baseline")
@@ -57,7 +71,7 @@ def main():
     )
     window_half_size = 30e-3
     image_das = (
-        Image.load("out/sweep/ring_00/simulated_phantom_ring-000.hdf5")
+        Image.load(arguments.das_path)
         .abs()
         .normalize()
         .log_compress()
@@ -126,7 +140,11 @@ def main():
                 curve_smoothed = smoothed_strain_curve(image, phantom, x, y)
                 if label != "Ground truth":
                     register_curve_error(
-                        location, label, curve_smoothed, ground_truth_curve
+                        location,
+                        label,
+                        curve_smoothed,
+                        ground_truth_curve,
+                        out=source_dir / "table_results.json",
                     )
                 t = np.linspace(
                     image_true.limits[0].min,
@@ -198,13 +216,11 @@ def main():
         fontsize=7,
     )
 
-    miccai_figures_dir = Path.home() / "1-projects/papers/miccai/figures"
-
     remove_internal_ticks(axes)
     remove_internal_labels(axes)
     for output_path in (
-        "out/strainrate_curves.png",
-        f"{miccai_figures_dir}/ring_curves.pdf",
+        source_dir / "ring_curves.png",
+        source_dir / "ring_curves.pdf",
     ):
         plt.savefig(output_path, dpi=300)
         print(f"Saved strain rate curves plot to {output_path}")

@@ -8,10 +8,12 @@ authors = [
 ]
 requires-python = ">=3.12"
 dependencies = [
+    "field-jax",
     "h5py>=3.16.0",
     "hdf5plugin>=7.1.0",
+    "huggingface-hub>=1.22.0",
     "imagelib",
-    "jax[cuda12]>=0.10.2",
+    "jax[cuda13]>=0.12.0.1",
     "latextoolkit",
     "matplotlib>=3.11.0",
     "napari>=0.7.1",
@@ -46,6 +48,13 @@ plotlib = { workspace = true }
 ulmtools = { path = "libs/ulmtools-0.1.1-cp37-abi3-manylinux_2_34_x86_64.whl" }
 storepari = { workspace = true }
 zea = { workspace = true }
+field-jax = { path = "field_jax", editable = true }
+
+# field_jax asks for zea>=0.1.8; the workspace copy of zea has an older version number.
+[[tool.uv.dependency-metadata]]
+name = "field-jax"
+version = "0.1.0"
+requires-dist = ["jax[cuda13]>=0.12.0.1", "numpy", "zea"]
 
 [project.scripts]
 solve = "strain_off_grid.cli.solve:main"
@@ -58,3 +67,5 @@ plot_ring_strain_curves = "strain_off_grid.cli.plot_ring_strain_curves:main"
 plot_ischemic_maps = "strain_off_grid.cli.plot_ischemic_maps:main"
 plot_in_vivo = "strain_off_grid.cli.plot_in_vivo:main"
 beamform = "strain_off_grid.cli.beamform:main"
+download_open_h_rf = "strain_off_grid.cli.download_open_h_rf:main"
+evaluate_open_h_rf = "strain_off_grid.cli.evaluate_open_h_rf:main"

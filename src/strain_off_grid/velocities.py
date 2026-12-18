@@ -41,6 +41,7 @@ class Velocities2D(HDF5Mixin):
         return Velocities3D(
             positions=promote_2d_to_3d(self.positions),
             velocities=promote_2d_to_3d(self.velocities),
+            timestamp=self.timestamp,
         )
 
     def with_velocities(self, new_velocities: np.ndarray) -> Velocities2D:
@@ -50,7 +51,11 @@ class Velocities2D(HDF5Mixin):
             raise ValueError(
                 f"New velocities must have the same shape as existing velocities, got {new_velocities.shape} and {self.velocities.shape}"
             )
-        return Velocities2D(positions=self.positions, velocities=new_velocities)
+        return Velocities2D(
+            positions=self.positions,
+            velocities=new_velocities,
+            timestamp=self.timestamp,
+        )
 
     def __len__(self) -> int:
         """Returns the number of velocity vectors."""

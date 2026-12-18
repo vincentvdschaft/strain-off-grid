@@ -1,0 +1,9 @@
+.env
+**/.git
+**/.venv
+**/__pycache__
+**/.pytest_cache
+**/.jax_cache
+.claude
+out
+source

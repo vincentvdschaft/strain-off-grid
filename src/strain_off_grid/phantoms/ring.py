@@ -110,14 +110,12 @@ class ShortAxisPhantom(DynamicPhantom):
         positions = np.concatenate(positions_list, axis=0)[:n_points]
         return positions
 
-    def distances_to_edge(self, positions: np.ndarray, t: float) -> np.ndarray:
-        """Distance from each (n_points, 3) coordinate to the phantom boundary at time t."""
+    def _distances_to_edge(self, positions_local: np.ndarray, t: float) -> np.ndarray:
+        """Distance from each (n_points, 3) coordinate to the nearest ring boundary."""
         inner = self._radius_at(self.inner_diameter_min, self.inner_diameter_max, t)
         outer = self._radius_at(self.outer_diameter_min, self.outer_diameter_max, t)
-        radius = np.linalg.norm(positions[:, np.array([0, 2])], axis=1)
-        distance_to_inner = radius - inner
-        distance_to_outer = outer - radius
-        return np.minimum(distance_to_inner, distance_to_outer)
+        radius = np.linalg.norm(positions_local[:, np.array([0, 2])], axis=1)
+        return np.minimum(np.abs(radius - inner), np.abs(outer - radius))
 
     def _points_in_phantom(self, positions_local_t0: np.ndarray) -> np.ndarray:
         inner = self._radius_at(self.inner_diameter_min, self.inner_diameter_max, 0.0)
@@ -125,7 +123,7 @@ class ShortAxisPhantom(DynamicPhantom):
         radius = np.linalg.norm(positions_local_t0[..., np.array([0, 2])], axis=-1)
         return (radius >= inner) & (radius <= outer)
 
-    def _principal_axis(self, positions_local_t0: np.ndarray) -> np.ndarray:
-        """Computes the principal axis of the phantom at the given local positions."""
-        angle = np.arctan2(positions_local_t0[..., -1], positions_local_t0[..., 0])
+    def _principal_axis(self, positions_local: np.ndarray, t: float) -> np.ndarray:
+        """Computes the circumferential direction at the given local positions."""
+        angle = np.arctan2(positions_local[..., -1], positions_local[..., 0])
         return np.stack([np.sin(angle), -np.cos(angle)], axis=-1)

@@ -27,6 +27,7 @@ except Exception as exc:  # napari/vispy pull in Qt/OpenGL, which may be unavail
     _STOREPARI_IMPORT_ERROR = exc
 
 from strain_off_grid import console
+from strain_off_grid.heart_wall_outlines import heart_wall_boxes
 from strain_off_grid.phantoms.block_matching import get_baseline_tracking_velocities
 from strain_off_grid.phantoms.chained_boxes import _points_in_any_box
 from strain_off_grid.strain.evaluate import _filter_solver_velocities_harmonic
@@ -35,6 +36,8 @@ from strain_off_grid.velocities import Velocities2D, Velocities3D
 
 TX_PATTERN = re.compile(r"tx(\d+)-(\d+)")
 FRAME_PATTERN = re.compile(r"frame-(\d+)")
+# One pixel in 0.8 ms is 0.25 m/s, so a lower limit removes most tracked points.
+BASELINE_MAX_VELOCITY = 0.4
 
 
 def main():
@@ -199,6 +202,7 @@ def main():
                 tx_positions_baseline,
             ) = _compute_invivo_strain_maps(
                 tx_path,
+                frame=frame_index,
                 dt=dt,
                 map_limits_yx=map_limits_yx,
                 map_pixel_size=args.map_pixel_size,
@@ -241,6 +245,7 @@ def main():
     map_solver = map_solver.add_metadata("transmit_starts", np.array(transmit_starts))
 
     out_dir = Path(args.out)
+    out_dir.mkdir(parents=True, exist_ok=True)
     output_path = out_dir / "strain_maps_invivo.hdf5"
     map_solver.save(output_path, group="/solver")
     map_baseline.save(output_path, group="/baseline", append=True)
@@ -342,6 +347,7 @@ def _prepend_stack_index(positions_xz: np.ndarray, stack_index: int) -> np.ndarr
 
 def _compute_invivo_strain_maps(
     path: str | Path,
+    frame: int,
     dt: float,
     map_limits_yx: LimitsND,
     map_pixel_size: float,
@@ -365,7 +371,7 @@ def _compute_invivo_strain_maps(
         max_velocity_magnitude=max_velocity_magnitude,
         neighborhood_radius=neighborhood_radius,
     )
-    velocities_2d_solver = _filter_velocities_inside_mask(velocities_2d_solver)
+    velocities_2d_solver = _filter_velocities_inside_mask(velocities_2d_solver, frame)
     velocities_2d_baseline = get_baseline_tracking_velocities(
         image0=image[0],
         image1=image[-1],
@@ -373,9 +379,8 @@ def _compute_invivo_strain_maps(
         dt=dt,
         block_size=block_size,
     )
-    print(velocities_2d_baseline)
     velocities_2d_baseline = _filter_baseline_velocities(
-        velocities_2d_baseline, max_velocity_magnitude=0.4
+        velocities_2d_baseline, max_velocity_magnitude=BASELINE_MAX_VELOCITY
     )
     strain_rate_map_solver = compute_strain_rate_map(
         velocities=velocities_2d_solver,
@@ -392,7 +397,7 @@ def _compute_invivo_strain_maps(
         kernel_size=kernel_size,
     )
 
-    mask = _define_mask(target_grid)
+    mask = _define_mask(target_grid, frame)
     strain_rate_map_solver[mask] = np.nan
     strain_rate_map_baseline[mask] = np.nan
 
@@ -405,9 +410,11 @@ def _compute_invivo_strain_maps(
     )
 
 
-def _filter_velocities_inside_mask(velocities: Velocities2D) -> Velocities2D:
+def _filter_velocities_inside_mask(
+    velocities: Velocities2D, frame: int
+) -> Velocities2D:
     """Keeps only velocities whose positions fall inside the chained boxes."""
-    box_endpoints = _get_mask_box_endpoints()
+    box_endpoints = heart_wall_boxes(frame)
     inside = _points_in_any_box(velocities.positions, box_endpoints)
     return velocities[inside]
 
@@ -431,7 +438,6 @@ def _filter_baseline_velocities(
     """
     magnitudes = np.linalg.norm(velocities.velocities, axis=-1)
     mask = magnitudes <= max_velocity_magnitude
-    print(mask)
     return velocities[mask]
 
 
@@ -515,129 +521,13 @@ def _load_time_to_next_transmit(source_file: str | Path) -> np.ndarray | None:
         )
         return None
     with h5py.File(source_file, "r") as f:
-        return np.asarray(f["/tracks/track_0/scan/time_to_next_transmit"])
+        scan = f["scan"] if "scan" in f else f["tracks/track_0/scan"]
+        return np.asarray(scan["time_to_next_transmit"])
 
 
-def _get_mask_box_endpoints():
-    box_endpoints = np.array(
-        [
-            [[0.089290179, 0.00915494], [0.089845218, -0.00049206428]],
-            [[0.08003193, 0.00740516], [0.08263265, -0.00236527]],
-            [[0.06836364, 0.00410149], [0.07026145, -0.00841028]],
-            [[0.05571129, 0.0017116], [0.05627362, -0.01072988]],
-            [[0.04594086, 0.00143044], [0.04312927, -0.00953494]],
-            [[0.03792771, 0.00375003], [0.03272618, -0.0051769]],
-            [[0.03195298, 0.00852981], [0.02309636, 0.00585876]],
-            [[0.02991455, 0.01619152], [0.02267461, 0.01752704]],
-            [[0.03581898, 0.02300973], [0.02893047, 0.03024967]],
-            [[0.04376185, 0.02800038], [0.04024728, 0.03861428]],
-            [[0.05585187, 0.02989823], [0.05402432, 0.04311289]],
-            [[0.06906655, 0.03172579], [0.06927742, 0.04437815]],
-            [[0.07939931, 0.03207725], [0.07904785, 0.04409698]],
-            [[0.08741247, 0.03263958], [0.08818565, 0.04423752]],
-        ],
-        dtype=np.float32,
-    )[..., [1, 0]]
-    return box_endpoints
-
-
-# def _get_mask_box_endpoints():
-#     # Frame 13
-#     box_endpoints = np.array(
-#         [
-#             # [[0.08519252, 0.01008674], [0.08751212, -0.00144096]],
-#             [[0.07584383, 0.00678307], [0.07753094, -0.00298736]],
-#             [[0.06522992, 0.00411202], [0.06628429, -0.00572871]],
-#             [[0.05412396, 0.00305765], [0.0537725, -0.00734539]],
-#             [[0.04554847, 0.00291707], [0.04273683, -0.0072751]],
-#             [[0.03746502, 0.00383085], [0.03345844, -0.00383085]],
-#             [[0.03036565, 0.00861063], [0.02340687, 0.00600987]],
-#             [[0.03001419, 0.01760786], [0.02474239, 0.02048978]],
-#             [[0.03627008, 0.02351229], [0.03170114, 0.0289247]],
-#             [[0.04540789, 0.027308], [0.04266655, 0.03630518]],
-#             [[0.05735734, 0.02906527], [0.05517832, 0.03897625]],
-#             [[0.068393, 0.0311037], [0.06719806, 0.04157701]],
-#             [[0.07661703, 0.03257981], [0.07563296, 0.04305312]],
-#             # [[0.07978012, 0.03272039], [0.07907723, 0.04284224]],
-#         ],
-#         dtype=np.float32,
-#     )[..., [1, 0]]
-#     return box_endpoints
-
-
-# def _get_mask_box_endpoints():
-#     # Frame 6
-#     box_endpoints = np.array(
-#         [
-#             [[0.08902149, 0.00525475], [0.09066789, -0.00592347]],
-#             [[0.07896975, 0.00083546], [0.08000958, -0.00912962]],
-#             [[0.06744493, -0.00055099], [0.06787818, -0.01068937]],
-#             [[0.05678662, -0.00358384], [0.05721989, -0.01328897]],
-#             [[0.043962, -0.00497029], [0.04136241, -0.01311565]],
-#             [[0.0364232, 0.00083546], [0.02879776, -0.00540355]],
-#             [[0.02914436, 0.00785434], [0.02160554, 0.00603463]],
-#             [[0.02871109, 0.01911921], [0.02238545, 0.02189209]],
-#             [[0.03668316, 0.02579148], [0.03148399, 0.0322038]],
-#             [[0.04656158, 0.03177053], [0.04352872, 0.03896272]],
-#             [[0.0590396, 0.03471673], [0.05704658, 0.04208222]],
-#             [[0.06848476, 0.0367964], [0.06779155, 0.04502841]],
-#             [[0.07663013, 0.03662309], [0.07723671, 0.04459514]],
-#         ],
-#         dtype=np.float32,
-#     )[..., [1, 0]]
-#     return box_endpoints
-
-
-def _get_mask_box_endpoints():
-    # Frame 18
-    box_endpoints = np.array(
-        [
-            [[0.07862435, 0.01382602], [0.07932728, 0.00328239]],
-            [[0.0689945, 0.01206875], [0.06885392, 0.00011931]],
-            [[0.05718563, 0.01094409], [0.05655302, -0.00227058]],
-            [[0.04579852, 0.00988973], [0.04481445, -0.00255175]],
-            [[0.0375042, 0.00778101], [0.03124832, -0.00044302]],
-            [[0.03110773, 0.0139666], [0.0220402, 0.00686722]],
-            [[0.03033453, 0.02001162], [0.0221105, 0.02289355]],
-            [[0.03771507, 0.02690012], [0.031178, 0.03442124]],
-            [[0.04347892, 0.0301335], [0.04059698, 0.03997424]],
-            [[0.05205441, 0.03224222], [0.04966451, 0.04208295]],
-            [[0.06077047, 0.03456182], [0.05845086, 0.04454311]],
-        ],
-        dtype=np.float32,
-    )[..., [1, 0]]
-    return box_endpoints
-
-
-def _get_mask_box_endpoints():
-    # Frame 34
-    box_endpoints = np.array(
-        [
-            [[0.08699417, 0.00886707], [0.08870339, 0.0008553]],
-            [[0.07908922, 0.00566237], [0.08005065, -0.00160164]],
-            [[0.06947511, 0.00406001], [0.07065019, -0.0041654]],
-            [[0.06124969, 0.00267131], [0.06189063, -0.00608823]],
-            [[0.05238334, 0.00181672], [0.05163557, -0.00758376]],
-            [[0.04255557, 0.00267131], [0.04041911, -0.00598141]],
-            [[0.0345438, 0.00352589], [0.03069815, -0.00331081]],
-            [[0.02824121, 0.00886707], [0.0222591, 0.0044873]],
-            [[0.02802756, 0.01474237], [0.02012262, 0.01463555]],
-            [[0.02845486, 0.02104496], [0.02247274, 0.02371556]],
-            [[0.03347556, 0.02692026], [0.02866852, 0.03247507]],
-            [[0.0418078, 0.0330092], [0.03838946, 0.03845717]],
-            [[0.05078098, 0.03589343], [0.04875133, 0.04219601]],
-            [[0.06178381, 0.03728214], [0.0608224, 0.0444393]],
-            [[0.07257299, 0.03717532], [0.07214569, 0.04475977]],
-            [[0.08389629, 0.03717532], [0.08378946, 0.0444393]],
-        ],
-        dtype=np.float32,
-    )[..., [1, 0]]
-    return box_endpoints
-
-
-def _define_mask(grid: np.ndarray) -> np.ndarray:
+def _define_mask(grid: np.ndarray, frame: int) -> np.ndarray:
     """Boolean mask that is True for grid points outside the chained boxes."""
-    box_endpoints = _get_mask_box_endpoints()
+    box_endpoints = heart_wall_boxes(frame)
     flat_grid = grid.reshape(-1, grid.shape[-1])
     inside = _points_in_any_box(flat_grid, box_endpoints)
     return ~inside.reshape(grid.shape[:-1])
