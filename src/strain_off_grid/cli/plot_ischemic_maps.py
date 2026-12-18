@@ -16,15 +16,16 @@ from plotlib import (
 
 from strain_off_grid.phantoms import load_dataclass
 from strain_off_grid.strain import compute_rate_strain_curve
+from strain_off_grid.strain.strain_curves import smooth_periodic_curve
 from strain_off_grid.utils import register_table_result
 
 DAS_PATH = "out/sweep/ischemic_00/simulated_phantom_ischemic-000.hdf5"
 STRAIN_CMAP = "coolwarm"
-CONTRAST_FRACTION = 0.8
+CONTRAST_FRACTION = 0.65
 METHODS = [
     ("CDT (proposed)", "solver", "C0", "-x"),
     ("Speckle Tracking", "baseline", "C1", "-o"),
-    ("Ground truth", "ground_truth", "C2", "--"),
+    ("Ground truth", "exact", "C2", "--"),
 ]
 LIMITS = LimitsND((20e-3, 120e-3, -45e-3, 45e-3))
 
@@ -245,11 +246,11 @@ def strain_rate_curve(image: Image, phantom, location) -> np.ndarray:
         phantom=phantom,
         position_at_frame_0=np.array([location[0], location[1]]),
     )
-    return np.convolve(curve, np.ones(3) / 3, mode="same")
+    return smooth_periodic_curve(curve)
 
 
 def plot_curves_at_location(
-    ax, images: dict, phantom, location, location_letter
+    ax, images: dict, phantom, location, location_letter, table_path
 ) -> list:
     """Plot every method's strain-rate curve at a location on one axis."""
     reference = next(iter(images.values()))
@@ -267,6 +268,7 @@ def plot_curves_at_location(
                 method=label,
                 mean=float(np.nanmean(np.abs(curve - ground_truth_curve))),
                 std=float(np.nanstd(np.abs(curve - ground_truth_curve))),
+                out=table_path,
             )
         (line,) = ax.plot(
             time,
@@ -297,13 +299,15 @@ def draw_top_row(figure, layout, das_image, strain_frames, phantom, vmax) -> lis
 
 
 def draw_curve_rows(
-    figure: MPLFigure, layout, curve_images, phantom, locations
+    figure: MPLFigure, layout, curve_images, phantom, locations, table_path
 ) -> list:
     """Fill the bottom rows with strain-rate curves at the two locations."""
     curve_axes = add_curve_axes(figure, layout)
     lines = []
     for ax, location, letter in zip(curve_axes, locations, "AB"):
-        lines = plot_curves_at_location(ax, curve_images, phantom, location, letter)
+        lines = plot_curves_at_location(
+            ax, curve_images, phantom, location, letter, table_path
+        )
         ax.set_ylabel("Strain\nrate [1/s]", fontsize=6)
         x, y = figure.get_ax_position(ax)
         bbox = figure.get_ax_bbox(ax)
@@ -371,15 +375,15 @@ def main() -> None:
     for letter, location in zip("AB", curve_locations):
         mark_location(top_axes[0], location, letter)
 
-    draw_curve_rows(figure, layout, strain_images, phantom, curve_locations)
+    table_path = source_dir / "table_results.json"
+    draw_curve_rows(
+        figure, layout, strain_images, phantom, curve_locations, table_path
+    )
     remove_internal_ticks(top_axes)
     remove_internal_labels(top_axes)
-    miccai_figures_dir = Path.home() / "1-projects/papers/miccai/figures"
-
     for output_path in (
         source_dir / "ischemic_maps.png",
         source_dir / "ischemic_maps.pdf",
-        miccai_figures_dir / "ischemic_maps.pdf",
     ):
         figure.savefig(output_path, dpi=300)
         print(f"Saved ischemic maps figure to {output_path}")

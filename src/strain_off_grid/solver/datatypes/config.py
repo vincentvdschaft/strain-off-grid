@@ -47,6 +47,8 @@ class SolverConfig(BaseModel):
     reference_solution_path: str | None = Field(default=None)
     freeze_waveform: bool = Field(default=False)
     l1_regularization: float = Field(default=0.0)
+    motion_smoothness_weight: float = Field(default=0.0, ge=0.0)
+    motion_smoothness_radius: float = Field(default=6e-3, gt=0.0)
     expected_velocity_range_wl_per_frame: tuple[float, float] = Field(
         default=(0.0, 2.0)
     )
@@ -57,7 +59,6 @@ class SolverConfig(BaseModel):
     initialize_randomly: bool = Field(default=False)
     subsolve_n_solves: int = Field(default=6)
     subsolve_top_k: int = Field(default=256)
-    paris_model: bool = Field(default=False)
     t_peak: float | None = Field(default=None)
     harmonic: bool = False
     is_2d: bool = True

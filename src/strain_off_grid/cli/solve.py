@@ -99,12 +99,7 @@ def main():
         path.unlink()
 
     with console.status("Initializing...") as status:
-        if config.paris_model:
-            console.log("[bold green]Using Paris model")
-            program_state = initialize_paris(config)
-        else:
-            console.log("[bold green]Using regular model")
-            program_state = initialize(config)
+        program_state = initialize(config)
 
     console.log("Running optimization...")
     start_time = time()

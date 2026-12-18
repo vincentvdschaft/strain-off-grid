@@ -27,6 +27,7 @@ class StaticVars:
     tx_apodizations: jnp.ndarray
     polar_angles: jnp.ndarray
     focus_distances: jnp.ndarray
+    motion_residual_matrix: jnp.ndarray | None = None
 
     @property
     def n_el(self):

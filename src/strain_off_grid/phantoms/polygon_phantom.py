@@ -118,9 +118,12 @@ class PolygonPhantom(DynamicPhantom):
         plane_points = _sample_inside_polygon(self._polygon_at_time(0.0), n_points)
         return self._embed_in_3d(plane_points)
 
+    def _distances_to_edge(self, positions_local: np.ndarray, t: float) -> np.ndarray:
+        plane_points = positions_local[:, _PLANE_AXES]
+        return distances_to_edge(plane_points, self._polygon_at_time(t))
+
     def _points_in_phantom(self, positions_local_t0: np.ndarray) -> np.ndarray:
-        """Returns a boolean array indicating which positions are inside the phantom at time t."""
-        print(positions_local_t0.shape)
+        """Returns a boolean array indicating which positions are inside the phantom at time 0."""
         plane_points = positions_local_t0[:, _PLANE_AXES]
         return _points_in_polygon(plane_points, self._polygon_at_time(0.0))
 

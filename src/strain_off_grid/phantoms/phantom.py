@@ -88,11 +88,19 @@ class DynamicPhantom(HDF5Mixin, ABC):
         return strain_rate
 
     @final
-    def principal_axis(self, positions: np.ndarray) -> np.ndarray:
-        """Computes the principal axis of the phantom at the given positions."""
-        positions_local = self._to_local(positions)
-        positions_local_t0 = self._inverse_translate_to_time(positions_local, 0.0)
-        return self._principal_axis(positions_local_t0)
+    def principal_axis(self, positions: np.ndarray, t: float = 0.0) -> np.ndarray:
+        """Computes the (x, z) principal axis at the given positions at time t."""
+        return self._principal_axis(self._to_local(positions), self._wrap_time(t))
+
+    @final
+    def sample_points_at_time(self, n_points: int, t: float) -> np.ndarray:
+        """Samples n_points from the phantom as it is deformed at time t."""
+        return self.translate_to_time(self.sample_points(n_points), self._wrap_time(t))
+
+    @final
+    def distances_to_edge(self, positions: np.ndarray, t: float) -> np.ndarray:
+        """Distance from each position to the phantom boundary at time t."""
+        return self._distances_to_edge(self._to_local(positions), self._wrap_time(t))
 
     @final
     def translate_to_time(self, positions: np.ndarray, t: float) -> np.ndarray:
@@ -160,9 +168,13 @@ class DynamicPhantom(HDF5Mixin, ABC):
         """Samples n_points from the phantom at time 0."""
         return np.zeros((n_points, 3))
 
-    def _principal_axis(self, positions_local_t0: np.ndarray) -> np.ndarray:
-        """Computes the principal axis of the phantom at the given local positions."""
+    def _principal_axis(self, positions_local: np.ndarray, t: float) -> np.ndarray:
+        """Computes the principal axis at the given local positions at time t."""
         raise NotImplementedError("Subclasses must implement _principal_axis()")
+
+    def _distances_to_edge(self, positions_local: np.ndarray, t: float) -> np.ndarray:
+        """Computes the distance to the boundary at the given local positions at time t."""
+        raise NotImplementedError("Subclasses must implement _distances_to_edge()")
 
 
 def _2d_to_3d(arr, axis: int = -1):
@@ -188,3 +200,14 @@ class StaticPhantom(DynamicPhantom):
     def _sample_points(self, n_points: int) -> np.ndarray:
         """Returns a single stationary point at the local origin."""
         return np.zeros((1, 3))
+
+    def _translate_to_time(self, positions_local: np.ndarray, t: float) -> np.ndarray:
+        return positions_local
+
+    def _inverse_translate_to_time(
+        self, positions_local: np.ndarray, t: float
+    ) -> np.ndarray:
+        return positions_local
+
+    def _points_in_phantom(self, positions_local_t0: np.ndarray) -> np.ndarray:
+        return np.linalg.norm(positions_local_t0, axis=-1) == 0.0

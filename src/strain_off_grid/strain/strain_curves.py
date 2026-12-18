@@ -1,7 +1,13 @@
 import numpy as np
 from imagelib import Image
+from scipy.ndimage import uniform_filter1d
 
 from strain_off_grid.phantoms import DynamicPhantom
+
+
+def smooth_periodic_curve(curve: np.ndarray, size: int = 3) -> np.ndarray:
+    """Moving average over a curve that covers exactly one period."""
+    return uniform_filter1d(curve, size=size, mode="wrap")
 
 
 def compute_rate_strain_curve(

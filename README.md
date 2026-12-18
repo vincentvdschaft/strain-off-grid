@@ -4,17 +4,18 @@ Off-grid strain-rate estimation from ultrasound RF data.
 
 Instead of beamforming to a pixel grid, the solver (`solve`) fits a set of point scatterers (positions, amplitudes, waveform) directly to the raw RF data of a few consecutive transmits, using JAX on the GPU. The motion of the fitted scatterers between transmits gives velocities, and from those the evaluation tools compute strain-rate maps and curves. The results are compared against a DAS + block-matching baseline and, for simulated phantoms, the ground truth.
 
-The repo includes three experiments:
+The repo includes four experiments:
 
 | Experiment | Data | Scripts |
 |---|---|---|
 | **Ring** | Simulated rotating/contracting ring phantom | [shell/ring/](shell/ring/) |
 | **Ischemic** | Simulated cardiac (polygon) phantom with an ischemic region | [shell/ischemic/](shell/ischemic/) |
 | **In vivo** | Apical 4-chamber cardiac acquisition | [shell/in-vivo/](shell/in-vivo/) |
+| **Journal** | Both phantoms simulated with Field II, and in-vivo data from Open-H-RF | [shell/journal/](shell/journal/) |
 
 ## Requirements
 
-- Linux with an NVIDIA GPU (JAX is installed with CUDA 12)
+- Linux with an NVIDIA GPU (JAX is installed with CUDA 13)
 - Python 3.12
 - [uv](https://docs.astral.sh/uv/)
 
@@ -84,8 +85,7 @@ The steps can also be run one at a time:
 ```bash
 ./shell/ischemic/ischemic-simulate.sh            # -> source/simulated_phantom_ischemic.hdf5
 ./shell/ischemic/ischemic-sweep.sh ischemic_00   # -> out/sweep/ischemic_00/*.hdf5 (one solution per frame)
-./shell/ischemic/ischemic-evaluate.sh            # -> strain maps in out/ischemic/ and out/
-plot_ischemic_maps                               # -> out/ischemic/ischemic_maps.{png,pdf}
+./shell/ischemic/ischemic-evaluate.sh            # -> strain maps and figure in out/ischemic/
 ```
 
 The argument to the sweep script is the name of the output folder under `out/sweep/`. The evaluate scripts expect `ring_00` and `ischemic_00`.
@@ -102,6 +102,19 @@ plot_in_vivo                                  # -> out/strain_rate_maps_in_vivo.
 
 `plot_in_vivo` also needs a beamformed background image at `source/beamformed_all.hdf5`, which you can make with `beamform`.
 
+### Journal
+
+```bash
+./shell/journal/simulation.sh                # -> out/journal/{ring,ischemic}/
+./shell/journal/in-vivo.sh gastrocnemius     # -> out/journal/open_h_rf/gastrocnemius/validation.json
+./shell/journal/in-vivo.sh cardiac           # -> out/journal/open_h_rf/cardiac/validation.json
+```
+
+The in-vivo script downloads only the transmits it needs from [Open-H-RF](https://huggingface.co/datasets/nvidia/Open-H-RF), and needs `HF_TOKEN` in `.env`. Finished solutions are skipped, so an interrupted run can be restarted.
+
+- **gastrocnemius**: calf muscle, one plane wave repeated at 500 Hz. References: the tracked muscle thickness and fascicle length, and the phase shift between transmits.
+- **cardiac**: diverging waves, where a transmit repeats only at 33 Hz. The solver uses three transmits with different angles; the reference is speckle tracking between full frames.
+
 ## Command-line tools
 
 Run any tool with `--help` for all options.
@@ -112,7 +125,7 @@ Builds the cardiac (polygon) phantom from hard-coded wall segments and saves it 
 
 ### `simulate_phantom`
 
-Simulates RF data for a moving phantom with zea's frequency-domain simulator and writes a zea HDF5 file.
+Simulates RF data for a moving phantom with [field_jax](field_jax/), a port of Field II to JAX, and writes a zea HDF5 file.
 
 ```bash
 simulate_phantom --phantom ring --n-tx 5 --n-frames 20 --scatterers 10000 \
@@ -122,13 +135,13 @@ simulate_phantom --phantom ring --n-tx 5 --n-frames 20 --scatterers 10000 \
 
 | Option | Meaning |
 |---|---|
-| `--phantom` | `cardiac`, `ring`, `polygon`, `static`, `rectangle`, ... |
+| `--phantom` | `ring`, `polygon`, `static` or `rectangle` |
 | `--n-tx` | Transmits per frame |
 | `--n-frames` | Number of frames |
 | `--scatterers` | Number of scatterers |
 | `--prf` | Pulse repetition frequency (Hz), i.e. time between transmits within a frame |
 | `--focal-type` | `diverging`, `focused` or `planewave` |
-| `--plot` | Plot the scatterers and exit |
+| `--attenuation` | Attenuation in dB/cm/MHz (default 0.54) |
 
 The ground-truth phantom is stored in the output file, which the evaluation tools use later.
 
@@ -186,14 +199,14 @@ Useful options: `--direction DX DZ`, `--average-transmits`, `--min-intensity`, `
 
 | Tool | Input | Output |
 |---|---|---|
-| `plot_ring_strain_curves` | `out/strain_maps_{principal,orthogonal}.hdf5` | `out/strainrate_curves.png` |
+| `plot_ring_strain_curves` | `out/ring/strain_maps_*.hdf5` | `out/ring/ring_curves.{png,pdf}` |
 | `plot_ischemic_maps` | `out/ischemic/strain_maps_*.hdf5` | `out/ischemic/ischemic_maps.{png,pdf}` |
 | `plot_in_vivo` | `out/strain_maps_invivo.hdf5`, `source/beamformed_all.hdf5` | `out/strain_rate_maps_in_vivo.png` |
 
-The ring and ischemic plots also add their numbers to `out/table_results.json`. Turn that into a LaTeX table with:
+The ring and ischemic plots also add their numbers to `table_results.json` in the same folder. Turn those into a LaTeX table with:
 
 ```bash
-python -m strain_off_grid.cli.make_table   # -> out/table_results.tex
+python -m strain_off_grid.cli.make_table out/ring/table_results.json out/ischemic/table_results.json   # -> out/table_results.tex
 ```
 
 ### `beamform`
@@ -218,6 +231,7 @@ Solver settings live in TOML files in [config/](config/): [cardiac.toml](config/
 | `peak_detection_threshold`, `max_n_peaks`, `min_distance_between_peaks_wl` | How initial scatterers are picked from the DAS image |
 | `f_number`, `das_dynamic_range` | DAS image used for initialization |
 | `expected_velocity_range_wl_per_frame` | Expected motion range, in wavelengths per frame |
+| `motion_smoothness_weight`, `motion_smoothness_radius` | Prior that lets neighboring scatterers follow a locally linear motion (weight 0 = off), and the size of the neighborhood in meters |
 | `harmonic` | Model harmonic imaging |
 
 ## Viewing results
@@ -231,6 +245,5 @@ loadrunshow myserver:/path/to/repo/out/viewer_state.hdf5   # copies it over with
 
 ## Notes
 
-- `plot_ischemic_maps` and `make_table` also write a copy to `~/1-projects/papers/miccai/figures/`. That folder must exist, or the last save will fail.
 - JAX compilation is cached in `/tmp/jax_cache`, so the second run of `solve` starts faster.
 - [shell/sync-libs.sh](shell/sync-libs.sh) copies the workspace libraries from their own repos into [libs/](libs/). It only works on the original author's machine.

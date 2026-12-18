@@ -206,7 +206,8 @@ def _repeat_parameters_per_frame(parameters, n_frames):
         "waveforms_one_way",
         "waveforms_two_way",
     ):
-        parameters[key] = np.repeat(parameters[key], n_frames, axis=0)
+        values = np.asarray(parameters[key])
+        parameters[key] = np.tile(values, (n_frames, *[1] * (values.ndim - 1)))
     parameters.n_tx = n_tx * n_frames
     parameters.selected_transmits = np.arange(n_tx * n_frames)
 
@@ -246,8 +247,8 @@ def initialize(
         harmonic=config.harmonic,
         f_number=config.f_number,
         enable_pfield=False,
+        t_peak=config.t_peak,
     )
-    images_das = images_das.save("out.hdf5")
     sampling_frequency = float(parameters.sampling_frequency)
 
     rf_data = jnp.array(rf_data, dtype=jnp.float32)
@@ -342,8 +343,6 @@ def initialize(
     demodulation_frequency = float(parameters.demodulation_frequency)
     element_width = float(parameters.element_width)
 
-    attenuation_coef_np_m_hz = config.attenuation_coef * 1e-2 * 1e-6
-
     static_vars = StaticVars(
         probe_geometry=probe_geometry,
         waveform_rfft=waveform_rfft,
@@ -356,7 +355,7 @@ def initialize(
         center_frequency=demodulation_frequency,
         sampling_frequency=sampling_frequency,
         element_width=element_width,
-        attenuation_coef=attenuation_coef_np_m_hz,
+        attenuation_coef=config.attenuation_coef,
         extent=config.target_region,
         tgc_gain=_compute_tgc_gain(
             tgc_per_256_samples=config.tgc_per_256_samples,
@@ -395,7 +394,7 @@ def initialize(
             jax.random.normal(subkey, shape=(n_scat, 1), dtype=jnp.float32) * 1e-5
         ),
         attenuation_coefficient=AttenuationCoefficient(
-            jnp.array(attenuation_coef_np_m_hz, dtype=jnp.float32)
+            jnp.array(config.attenuation_coef, dtype=jnp.float32)
         ),
         waveform_params=WaveformParams(
             jax.random.normal(subkey2, shape=(n_scat, n_tx, 6), dtype=jnp.float32)
@@ -585,6 +584,17 @@ def preprocess_rf_data(rf_data, parameters, harmonic=False):
     return outputs[pipeline.output_key], parameters
 
 
+def _times_to_peak(parameters, t_peak: float | None) -> np.ndarray:
+    """Time from the start to the peak of the two-way pulse, per transmit."""
+    if t_peak is not None:
+        return np.full(parameters.n_tx, t_peak, dtype=np.float32)
+    return np.asarray(
+        zea.func.compute_time_to_peak_stack(
+            parameters.waveforms_two_way, parameters.center_frequency
+        )
+    )
+
+
 def beamform_all_frames(
     rf_data,
     parameters,
@@ -610,17 +620,7 @@ def beamform_all_frames(
     )
     operations.append(zea.ops.ChannelsToComplex())
 
-    if t_peak is None:
-        parameters.t_peak = (
-            np.array(
-                zea.func.compute_time_to_peak_stack(
-                    parameters.waveforms_two_way, parameters.center_frequency
-                )
-            )
-            * 0.0
-        )
-    else:
-        parameters.t_peak = np.array(t_peak)
+    parameters.t_peak = _times_to_peak(parameters, t_peak)
 
     parameters.f_number = f_number
     parameters.lens_thickness = lens_thickness

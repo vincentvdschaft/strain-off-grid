@@ -7,6 +7,7 @@ import numpy as np
 from scipy.interpolate import CubicSpline
 
 from .phantom import DynamicPhantom
+from .polygon_phantom import distances_to_edge
 
 _PLANE_AXES = [0, 2]  # the chain's 2D coordinates map to the x and z axes
 _ELEVATION_AXIS = 1  # y is the thin out-of-plane (elevation) direction
@@ -106,8 +107,17 @@ class ChainedBoxesPhantom(DynamicPhantom):
         mask = _points_in_any_box(plane_points, self._boxes_at_time(0.0))
         return mask.reshape(*positions_local_t0.shape[:-1])
 
-    def _principal_axis(self, positions_local_t0: np.ndarray) -> np.ndarray:
-        return np.array([0.0, 1.0])
+    def _distances_to_edge(self, positions_local: np.ndarray, t: float) -> np.ndarray:
+        outline = _chain_outline(self._boxes_at_time(t))
+        return distances_to_edge(positions_local[:, _PLANE_AXES], outline)
+
+    def _principal_axis(self, positions_local: np.ndarray, t: float) -> np.ndarray:
+        """Tangent of the centre line at the given positions at time t."""
+        plane_points = positions_local[..., _PLANE_AXES]
+        directions = _tangents_at_points(
+            plane_points.reshape(-1, 2), self._boxes_at_time(t)
+        )
+        return directions.reshape(plane_points.shape)
         # """Returns the chain centre-line tangent (x, z) at each local position."""
         # boxes = self._boxes_at_time(0.0)
         # plane = positions_local_t0[..., _PLANE_AXES]
@@ -285,8 +295,33 @@ def _sample_inside_boxes(boxes: np.ndarray, n_points: int) -> np.ndarray:
     return np.concatenate(samples, axis=0)
 
 
+def _chain_outline(boxes: np.ndarray) -> np.ndarray:
+    """Closed polygon around the chain: along the inner side and back on the outer."""
+    return np.concatenate([boxes[:, _INNER], boxes[::-1, _OUTER]])
+
+
+def _tangents_at_points(points: np.ndarray, boxes: np.ndarray) -> np.ndarray:
+    """Centre line tangents, interpolated along the chain, shape (n_points, 2)."""
+    tangents = _segment_tangents(boxes)
+    box_index, u, _ = _locate_in_boxes(points, boxes)
+    u = np.clip(u, 0.0, 1.0)[:, None]
+    return _normalize(
+        (1 - u) * tangents[box_index] + u * tangents[box_index + 1]
+    )
+
+
+def _segment_tangents(boxes: np.ndarray) -> np.ndarray:
+    """Tangents at the edges shared by two boxes, the mean of both directions."""
+    directions = _centerline_directions(boxes)
+    padded = np.concatenate([directions[:1], directions, directions[-1:]])
+    return _normalize(padded[:-1] + padded[1:])
+
+
+def _normalize(vectors: np.ndarray) -> np.ndarray:
+    return vectors / np.linalg.norm(vectors, axis=-1, keepdims=True)
+
+
 def _centerline_directions(boxes: np.ndarray) -> np.ndarray:
     """Unit tangents (x, z) of the chain centre line, one per box."""
     centers = boxes.mean(axis=1)
-    directions = np.diff(centers, axis=0)
-    return directions / np.linalg.norm(directions, axis=1, keepdims=True)
+    return _normalize(np.diff(centers, axis=0))
